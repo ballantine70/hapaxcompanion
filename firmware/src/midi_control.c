@@ -216,6 +216,8 @@ static int midi_track_held(uint32_t track)
 static const uint8_t MIDI_CC_MAP[][2] = {
     {5, P_GLIDE}, {7, P_LEVEL}, {10, P_PAN}, {71, MCC_RES}, {72, P_REL}, {73, P_ATK}, {74, MCC_CUT}, {75, P_DEC},
     {91, P_REV}, {93, P_CHOR}, {94, P_DLY},
+    {28, P_SUS},                                         /* Hapax companion: CC20..27 are the engine's own E1..E8 */
+    {20, P_E0}, {21, P_E0 + 1}, {22, P_E0 + 2}, {23, P_E0 + 3}, {24, P_E0 + 4}, {25, P_E0 + 5}, {26, P_E0 + 6}, {27, P_E0 + 7},
 };
 /* per engine (ENGINES[] order): CC74's E index + 1 in the high nibble, CC71's in the low one, 0 = none */
 static const uint8_t MIDI_CC_ENG[NENGINES] = {
@@ -305,11 +307,18 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
     midi_cc_set(t, id, value);
 }
 
+/* Hapax companion: Bank Select MSB (CC0) picks the kind the next Program Change loads from: 0 SYNTH (ANALOG sounds, then
+ * FM6), 1 DRUM. Per voice; 0xFF none yet (the voice's own kind) */
+static volatile uint8_t hx_bank[NPART] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
     midi_channel_t *c = midi_channel(ch);
     uint32_t i, mask;
     switch (cc) {
+    case 0:
+        if (value < 2u && midi_slot(ch) >= 0)
+            hx_bank[midi_slot(ch)] = (uint8_t)value;
+        break;
     case 1:
         c->wheel = (uint8_t)value;
         break;
@@ -397,7 +406,7 @@ static volatile uint8_t *const mpc_io;
  * channel aftertouch, Program Change, so they stay free for other instruments. */
 static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
-    if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
+    if (!midi_in_block(ch))
         return;
     if (st == 0x90u || st == 0x80u)
         midi_note_event(ch, d1, st == 0x90u ? d2 : 0);

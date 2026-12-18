@@ -78,13 +78,34 @@ static void hx_key_notes(uint32_t now)
     hx.notes = now;
 }
 
+/* MIDI Program Change (the Hapax: Bank Select 0 / 1 = SYNTH / DRUM, then the sound's number in that kind's list; a number
+ * past the list is ignored) */
+static void hx_pc_poll(void)
+{
+    uint32_t k, v, bank;
+    for (k = 0; k < NPART; k++) {
+        if (!ui.mpc[k])
+            continue;
+        fm1_irq_off();
+        v = ui.mpc[k];
+        ui.mpc[k] = 0;
+        bank = hx_bank[k];
+        fm1_irq_on();
+        v &= 127u;
+        if (bank > 1u)
+            bank = hx_drum(&trk[k]);
+        if (v < hx_count(bank))
+            hx_load(&trk[k], bank, v);
+    }
+}
+
 static void hx_input(void)
 {
     uint32_t pressed = fm1_input_edges(0), id, b, fx = (fm1_in.buttons >> panel.btn[B_FX]) & 1u, k;
     int32_t s;
     track_t *t;
     midi_take();                                        /* MIDI IN: notes, CC, Program Change */
-    midi_pc_poll();
+    hx_pc_poll();
     fm6_poll();
     for (id = 0; id < 14u; id++) {
         if (!((pressed >> id) & 1u))
