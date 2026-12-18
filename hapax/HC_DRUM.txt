@@ -63,5 +63,5 @@ MAXRATE NULL
 [/NRPN]
 
 [COMMENT]
-Hapax companion. Voices 1-6 are MIDI channels 1-6. Bank Select MSB 0 = SYNTH sounds, 1 = DRUM kits, then Program Change. CC20-27 are the engine parameters named below.
+Hapax companion. Voices 1-6 are MIDI channels 1-6. Bank Select MSB 0 = SYNTH sounds, 1 = DRUM kits, 2 and up = the other engines, then Program Change. CC20-27 are the engine parameters named below.
 [/COMMENT]

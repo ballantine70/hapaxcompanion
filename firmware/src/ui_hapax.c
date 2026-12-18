@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Hapax companion: the whole user interface. Three simple screens (see HAPAX.md):
- *   MAIN   six voice tiles (3 x 2): VOICE n, SYNTH / DRUM, the sound's name
+ *   MAIN   six voice tiles (3 x 2): VOICE n, the engine, the sound's name
  *   SYNTH  FILTER, RES, and FX1..FX3 (hold FX: KNOB 1..3 are FX1..FX3)
  *   DRUM   FX1..FX3
- * Controls: SELECT picks the voice, PRESETS the sound, ALGORITHM switches SYNTH <-> DRUM, EDIT opens the voice screen,
+ * Controls: SELECT picks the voice, PRESETS the sound, ALGORITHM steps the sound bank (SYNTH, DRUM, then each other engine), EDIT opens the voice screen,
  * HOME returns to MAIN, OCT- mutes the voice, the keys play it. KNOB 1..4: the engine's own HOME knobs (SYNTH: filter,
  * resonance, attack, release); FX held, or on a DRUM voice: KNOB 1..3 FX1..FX3, KNOB 4 LEVEL.
  * The voices are MIDI channels 1..6 (seq.c midi_base). The sequencer's state and screens are no longer reached. */
@@ -26,19 +26,54 @@ static struct {
 } hx;
 
 static uint32_t hx_drum(const track_t *t) { return t->eng_req == ENGI_DRUM; }
-static uint32_t hx_nsyn(void) { return ENGINES[0]->npresets + ENGINES[ENGI_FM6]->npresets; }
-static uint32_t hx_count(uint32_t drum) { return drum ? ENGINES[ENGI_DRUM]->npresets : hx_nsyn(); }
-static uint32_t hx_index(const track_t *t)               /* the sound's place in its list (SYNTH: ANALOG, then FM6) */
+/* The sounds are grouped in banks (MIDI Bank Select MSB): 0 SYNTH (ANALOG presets, then FM presets), 1 DRUM (kits), then
+ * one bank for each other engine, in ENGINE_ORDER (PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE, ADPCM). */
+#define HX_NOTHER (NENG_SHOWN - 3u)
+#define HX_NBANK (2u + HX_NOTHER)
+static uint32_t hx_other(uint32_t n)                      /* the engine of bank 2 + n */
 {
-    if (hx_drum(t))
-        return t->preset;
+    uint32_t i;
+    for (i = 0; i < NENG_SHOWN; i++) {
+        uint32_t e = ENGINE_ORDER[i];
+        if (e == 0u || e == ENGI_FM6 || e == ENGI_DRUM)
+            continue;
+        if (n-- == 0u)
+            return e;
+    }
+    return 0;
+}
+static uint32_t hx_bank_of(const track_t *t)
+{
+    uint32_t e = t->eng_req % NENGINES, n;
+    if (e == 0u || e == ENGI_FM6)
+        return 0;
+    if (e == ENGI_DRUM)
+        return 1;
+    for (n = 0; n < HX_NOTHER; n++)
+        if (hx_other(n) == e)
+            return 2u + n;
+    return 0;
+}
+static uint32_t hx_nsyn(void) { return ENGINES[0]->npresets + ENGINES[ENGI_FM6]->npresets; }
+static uint32_t hx_count(uint32_t bank)
+{
+    uint32_t n;
+    if (bank == 0u)
+        return hx_nsyn();
+    n = ENGINES[bank == 1u ? ENGI_DRUM : hx_other(bank - 2u)]->npresets;
+    return n ? n : 1u;
+}
+static uint32_t hx_index(const track_t *t)               /* the sound's place in its bank (SYNTH: ANALOG, then FM6) */
+{
     return t->eng_req == ENGI_FM6 ? ENGINES[0]->npresets + t->preset : t->preset;
 }
-static void hx_load(track_t *t, uint32_t drum, uint32_t idx)
+static void hx_load(track_t *t, uint32_t bank, uint32_t idx)
 {
-    uint32_t e, p = idx % hx_count(drum), na = ENGINES[0]->npresets;
-    if (drum)
+    uint32_t e, p = idx % hx_count(bank), na = ENGINES[0]->npresets;
+    if (bank == 1u)
         e = ENGI_DRUM;
+    else if (bank >= 2u)
+        e = hx_other(bank - 2u);
     else if (p < na)
         e = 0;
     else {
@@ -95,8 +130,8 @@ static void hx_pc_poll(void)
         bank = hx_bank[k];
         fm1_irq_on();
         v &= 127u;
-        if (bank > 1u)
-            bank = hx_drum(&trk[k]);
+        if (bank >= HX_NBANK)
+            bank = hx_bank_of(&trk[k]);
         if (v < hx_count(bank))
             hx_load(&trk[k], bank, v);
     }
@@ -146,11 +181,11 @@ static void hx_input(void)
     }
     t = &trk[hx.sel];
     if ((s = panel_enc(EN_PRESET)) != 0) {
-        uint32_t d = hx_drum(t), n = hx_count(d);
+        uint32_t d = hx_bank_of(t), n = hx_count(d);
         hx_load(t, d, (hx_index(t) + n + (uint32_t)(s % (int32_t)n)) % n);
     }
     if ((s = panel_enc(EN_ALGO)) != 0)
-        hx_load(t, !hx_drum(t), 0);                     /* SYNTH <-> DRUM: that kind's first sound */
+        hx_load(t, (hx_bank_of(t) + (s > 0 ? 1u : HX_NBANK - 1u)) % HX_NBANK, 0);   /* the next / previous bank's first sound */
     for (k = 0; k < 4u; k++) {
         int32_t id2, v;
         const param_desc_t *d;
@@ -196,7 +231,7 @@ static void hx_draw_main(void)
             fmt_int(b + 6, (int32_t)i + 1);
             cv_rrect(x, 4, 72, 104, 6, bg, T_BG);
             cv_text_fit(x + 6, 12, &AF_S, b, sel ? T_INK : T_MID, bg, 62);
-            cv_text_fit(x + 6, 34, &AF_M, hx_drum(&trk[i]) ? "DRUM" : "SYNTH", ink, bg, 62);
+            cv_text_fit(x + 6, 34, &AF_M, ENGINES[trk[i].eng_req % NENGINES]->name, ink, bg, 62);
             cv_text_fit(x + 6, 62, &AF_S, hx_name(&trk[i]), ink, bg, 62);
             if (mute)
                 cv_text_fit(x + 6, 84, &AF_S, "MUTE", sel ? T_INK : T_WARN, bg, 62);
@@ -212,7 +247,9 @@ static void hx_draw_voice(void)
     char b[40] = "V", pf[40] = "CPU ";
     uint32_t i;
     fmt_int(b + 1, (int32_t)hx.sel + 1);
-    str_cpy(b + str_len(b), drum ? " DRUM CH" : " SYNTH CH", 10);
+    str_cpy(b + str_len(b), " ", 2);
+    str_cpy(b + str_len(b), ENGINES[e]->name, 8);
+    str_cpy(b + str_len(b), " CH", 4);
     fmt_int(b + str_len(b), (int32_t)hx.sel + 1);
     fmt_int(pf + 4, (int32_t)(song.cpu_q8 * 100u / 256u));          /* the audio load, and the worst block so far */
     str_cpy(pf + str_len(pf), "% PK ", 6);

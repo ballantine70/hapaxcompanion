@@ -31,7 +31,7 @@ Voices 1-6 are MIDI channels 1-6 (other channels ignored). USB, TRS and BLE all 
 
 | Message | Effect |
 |---|---|
-| Bank Select MSB (CC0) | 0 = SYNTH (the ANALOG sounds, then the FM6 sounds), 1 = DRUM. Takes effect at the next Program Change. |
+| Bank Select MSB (CC0) | 0 = SYNTH (the ANALOG sounds, then the FM6 sounds), 1 = DRUM, 2 and up = the other engines in this order: PHASE, LOFI, SAMPLE, VOICE, TRIO, WHEEL, GRAIN, PHYS, NOISE, ADPCM. Takes effect at the next Program Change, which picks the sound within the bank. |
 | Program Change | the sound's place in that kind's list, 0-based; a number past the list is ignored |
 | CC5 / 7 / 10 | glide / level / pan |
 | CC9 | mute (64-127 on) |
@@ -43,10 +43,15 @@ Voices 1-6 are MIDI channels 1-6 (other channels ignored). USB, TRS and BLE all 
 | NRPN 1:0..8 (data CC6, 7-bit) | the shared effects: delay time, feedback, colour, mix; reverb type, size, damping; chorus rate, depth. Any channel |
 | CC120 / 121 / 123 | all sound off / reset controllers / all notes off |
 
-Instrument definitions for the Hapax: `hapax/HC_ANALOG.txt`, `HC_FM.txt`, `HC_DRUM.txt`, made by
+Instrument definitions for the Hapax: `hapax/HC_ANALOG.txt`, `HC_FM.txt`, `HC_DRUM.txt` and one `HC_<ENGINE>.txt` for each other engine, made by
 `tools/gen_hapax_defs.py` from the firmware's own sound lists. The file syntax was taken from community documentation
 (px-xp.github.io/track-definitions/spec), not from Squarp's page, and has not been loaded on a Hapax yet.
 
 Not done: 14-bit CC (no parameter needs more than 128 steps). A same-pitch note-on on a channel that is already sounding that note replaces it, so the Hapax's Unison layers collapse to one voice and a shorter layer's note-off ends it. Use CC29 UNI for a thick sound instead.
 
 Effects screen: tap FX. SELECT picks the column (delay, reverb, chorus), KNOB 1-4 edit its rows. FX held on a voice screen still remaps the knobs to the voice's sends. The effects are saved with the voices.
+
+## Controls (engines)
+
+ALGORITHM steps the selected voice through the banks (SYNTH, DRUM, then each other engine); PRESETS steps the sounds in the
+bank; the voice screen's KNOB 1-4 are the engine's own HOME knobs; FX held, or a DRUM voice: FX1-3 and LEVEL.
