@@ -7,7 +7,7 @@ sequencer of its own: the Hapax sequences, the FM-1 makes the sound.
 
 - Six voices on MIDI channels 1-6 (USB-MIDI, TRS MIDI IN, BLE).
 - Any voice can run any sound engine: analogue, FM, drums, and the other Felucca engines (PHASE, LOFI, SAMPLE, VOICE, TRIO,
-  WHEEL, GRAIN, PHYS, NOISE, ADPCM). Eight voices are shared between the six channels.
+  WHEEL, GRAIN, PHYS, NOISE, ADPCM). Twelve notes can sound at once, shared between the six channels.
 - Three effects (delay, reverb, chorus) with a send per voice and shared settings on an effects screen.
 - Hapax instrument definition files in `hapax/` that name every sound and parameter.
 - The six voices and the effects are saved and restored at power-on.

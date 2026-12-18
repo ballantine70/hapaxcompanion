@@ -8,7 +8,7 @@
 #include <stdint.h>
 
 /* ------------------------------------------------------------ sizes --- */
-#define NVOICE 8                 /* voices per part, and the budget shared by all parts */
+#define NVOICE 12                 /* voices per part, and the budget shared by all parts */
 #define NPART 6                  /* synth parts: tracks 1..4 */
 #define SPIKE_SA(...) /* SPIKE: format/part-count asserts disabled while NPART=6; restore before any flash save */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
