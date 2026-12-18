@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Generate the Hapax instrument definition files (hapax/*.txt) from the firmware's own sound lists.
+Run from the repo root:  python3 tools/gen_hapax_defs.py
+Voices are MIDI channels 1..6; the port and channel are left NULL so the Hapax track keeps its own."""
+import re, sys
+
+def presets(path, var):
+    src = open(path).read()
+    m = re.search(r'\b' + var + r'\[\]\s*=\s*\{(.*?)\n\};', src, re.S)
+    if not m:
+        sys.exit("no preset table %s in %s" % (var, path))
+    return re.findall(r'^\s*\{"([^"]+)"', m.group(1), re.M)
+
+def clean(s):
+    return re.sub(r'[^A-Za-z0-9 _+\-]', '', s)
+
+E = 'firmware/engines/src/eng_analog.c'
+analog = presets(E, 'ANALOG_PRESETS')
+fm6 = presets('firmware/src/eng_fm6.c', 'FM6_PRESETS')
+drum = presets('firmware/src/eng_drum.c', 'DRUM_PRESETS')
+synth = analog + fm6
+assert len(synth) <= 128 and len(drum) <= 128
+
+COMMON = [(5, 'GLIDE'), (7, 'LEVEL'), (10, 'PAN'), (28, 'SUSTAIN'), (71, 'RES'), (72, 'RELEASE'), (73, 'ATTACK'),
+          (74, 'CUTOFF'), (75, 'DECAY'), (91, 'REVERB'), (93, 'CHORUS'), (94, 'DELAY')]
+ENGINE = {
+    'ANALOG': ['WAVE', 'DETUNE', 'OSC MIX', 'NOISE', 'ENG CUT', 'ENG RES', 'DRIVE', 'KEY TRK'],
+    'FM': ['ALGO', 'FEEDBK', 'MOD LVL', 'MOD RAT', 'MOD EG', 'VEL MOD', 'DETUNE', 'PATCH'],
+    'DRUM': ['KIT', 'TUNE', 'TONE', 'DECAY', 'SNAP', 'ACCENT', 'KICK', 'DRIVE'],
+}
+
+def write(fn, track, typ, engine, names, bank, comment):
+    L = ['VERSION 1', 'TRACKNAME %s' % track, 'TYPE %s' % typ, 'OUTPORT NULL', 'OUTCHAN NULL', 'INPORT NULL',
+         'INCHAN NULL', 'MAXRATE NULL', '']
+    if typ == 'DRUM':
+        L += ['[DRUMLANES]']
+        for r, (note, nm) in enumerate([(36, 'KICK'), (38, 'SNARE'), (39, 'CLAP'), (42, 'CL HAT'), (46, 'OP HAT'),
+                                         (45, 'TOM'), (37, 'RIM'), (56, 'BELL')], 1):
+            L.append('%d:NULL:NULL:%d %s' % (r, note, nm))
+        L += ['[/DRUMLANES]', '']
+    L += ['[PC]']
+    for i, n in enumerate(names, 1):
+        L.append('%d:%d:NULL %s' % (i, bank, clean(n)[:16]))
+    L += ['[/PC]', '', '[CC]']
+    cc = {c: n for c, n in COMMON}
+    for k, n in enumerate(ENGINE[engine]):
+        cc[20 + k] = n
+    for c in sorted(cc):
+        L.append('%d %s' % (c, cc[c]))
+    L += ['[/CC]', '', '[COMMENT]', comment, '[/COMMENT]', '']
+    open(fn, 'w').write('\n'.join(L))
+
+note = ('Hapax companion. Voices 1-6 are MIDI channels 1-6. Bank Select MSB 0 = SYNTH sounds, 1 = DRUM kits, then Program '
+        'Change. CC20-27 are the engine parameters named below.')
+write('hapax/HC_ANALOG.txt', 'HC ANALOG', 'POLY', 'ANALOG', synth, 0, note + ' ANALOG is sounds 1-%d.' % len(analog))
+write('hapax/HC_FM.txt', 'HC FM', 'POLY', 'FM', synth, 0, note + ' FM is sounds %d-%d.' % (len(analog) + 1, len(synth)))
+write('hapax/HC_DRUM.txt', 'HC DRUM', 'DRUM', 'DRUM', drum, 1, note)
+print(len(analog), 'analog,', len(fm6), 'fm6,', len(drum), 'drum')
