@@ -21,7 +21,7 @@ drum = presets('firmware/src/eng_drum.c', 'DRUM_PRESETS')
 synth = analog + fm6
 assert len(synth) <= 128 and len(drum) <= 128
 
-COMMON = [(5, 'GLIDE'), (7, 'LEVEL'), (10, 'PAN'), (28, 'SUSTAIN'), (71, 'RES'), (72, 'RELEASE'), (73, 'ATTACK'),
+COMMON = [(5, 'GLIDE'), (9, 'MUTE'), (29, 'VOICE'), (7, 'LEVEL'), (10, 'PAN'), (28, 'SUSTAIN'), (71, 'RES'), (72, 'RELEASE'), (73, 'ATTACK'),
           (74, 'CUTOFF'), (75, 'DECAY'), (91, 'REVERB'), (93, 'CHORUS'), (94, 'DELAY')]
 ENGINE = {
     'ANALOG': ['WAVE', 'DETUNE', 'OSC MIX', 'NOISE', 'ENG CUT', 'ENG RES', 'DRIVE', 'KEY TRK'],

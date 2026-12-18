@@ -293,6 +293,21 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
     uint32_t i, id = 0xFFFFu, e;
     if (midi_learned(cc, value))                /* (a learned CC is the user's: not the map's) */
         return;
+    if (cc == 29u) {                            /* Hapax companion: voice mode, 0..31 POLY, 32..63 MONO, 64..95 LEG, 96..127 UNI */
+        if (t->p[P_VOICE] != (int16_t)(value >> 5)) {
+            t->p[P_VOICE] = (int16_t)(value >> 5);
+            panic_req |= (uint8_t)(1u << trk_index(t));   /* what sounds under the old mode is let go */
+        }
+        return;
+    }
+    if (cc == 9u) {                             /* mute: 64..127 on */
+        if (t->p[P_MUTE] != (int16_t)(value >= 64u)) {
+            t->p[P_MUTE] = (int16_t)(value >= 64u);
+            if (value >= 64u)
+                panic_req |= (uint8_t)(1u << trk_index(t));
+        }
+        return;
+    }
     for (i = 0; i < NELEM(MIDI_CC_MAP); i++)
         if (MIDI_CC_MAP[i][0] == cc)
             id = MIDI_CC_MAP[i][1];
