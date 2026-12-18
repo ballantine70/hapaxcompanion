@@ -619,6 +619,7 @@ static void proj_midi_unpack(project_t *q, const uint8_t *b)
  * np, format flags, then four byte-param tracks and nine-byte steps; FUN8: the patches at PROJ_FM6_OFF. */
 static int proj_pack(project_store_t *out, const project_t *q)
 {
+    if (NTRK != 4u) return 0;      /* Hapax companion: the old project format is four tracks; it would overrun at six */
     uint8_t *b = out->raw; uint32_t pos = 68u, t, i; uint32_t magic = PROJ_MAGIC, size = PROJ_STORE_SIZE, sum;
     for (t = 0; t < NTRK; t++)
         for (i = 0; i < FM6_PACKED; i++)
