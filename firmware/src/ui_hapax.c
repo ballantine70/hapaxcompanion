@@ -366,8 +366,6 @@ static void hx_draw(void)
     static uint8_t was_uboot;
     uint32_t i, sig = hx.sel * 31u + hx.screen * 7u + ((fm1_in.buttons >> panel.btn[B_FX]) & 1u) * 3u;
     style_apply();
-    if (!scr_frame())
-        return;
     if (ui.uboot) {
         hx_draw_uboot();
         was_uboot = 1;
@@ -403,5 +401,4 @@ static void hx_draw(void)
         hx_draw_fx();
     else
         hx_draw_voice();
-    scr_shown();
 }

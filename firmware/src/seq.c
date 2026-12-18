@@ -33,6 +33,13 @@ static const uint16_t SCALE_MASK[] = {
 };
 
 #define KB_SILENT 255u
+static uint32_t step_samples(const track_t *t, uint32_t period, uint32_t idx);
+#define ND_NONE 0u
+#define seq_steps(t) ((t)->step)
+static const struct { uint8_t running, armed, clk; uint32_t carry; } chain = {0, 0, 0, 0};   /* no song chain here */
+#define chain_start() ((void)0)
+#define chain_stop() ((void)0)
+#define chain_tick(n) ((void)(n))
 static uint32_t kb_prev;
 static volatile uint8_t kb_boot_hold;    /* #137: set from power-on to the end of the splash (main.c): the keys sound nothing,
                                           * and one held across its end stays silent until it is let go and pressed again */
@@ -1134,8 +1141,8 @@ static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uin
 /* the automation a track plays: its slot's while a song plays (song_chain.c lanes; 0: a silent lane, none) */
 static const motion_store_t *chain_motion(const track_t *t)
 {
-    uint32_t s = chain.lane[trk_index(t)];
-    return !chain.running ? &motion : s < 4u ? &chain.source[s].motion : 0;
+    (void)t;
+    return &motion;
 }
 
 /* step idx plays: its chance (the one roll, as seq_step made it: a step that does not play applies no lock), the

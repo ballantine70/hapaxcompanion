@@ -53,10 +53,8 @@ static void fm1_fault(const fm1_crash_t *c)
 static void felucca_init(void)
 {
     uint32_t i;
-    chain_defaults(&chain_config);
     for (i = 0; i < G_COUNT; i++)
         song.g[i] = GP[i].def;
-    undo_depth++;                             /* (no undo copy of the power-on loads) */
     fm6_init();                               /* every track's FM6 patch: the init voice */
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
@@ -65,13 +63,7 @@ static void felucca_init(void)
         apply_preset_to(t, TRK_DEF[i][1]);    /* with its sends */
         t->engine = t->eng_req;
         eng_mem_claim(t);                     /* (zeros already: no note can come before) */
-        track_defaults_steps(t);              /* (a sound load never touches them) */
-        if (TRK_DEF[i][2])
-            load_pat16(t, PATTERNS[TRK_DEF[i][2] - 1u].note, PATTERNS[TRK_DEF[i][2] - 1u].flags);
-        pat_sig[i] = steps_sig(t);            /* a default pattern, not the user's */
-        pat_last[i] = TRK_DEF[i][2];
     }
-    undo_depth--;
     song.sel = 0;
     song.master_q12 = 2048;                   /* (the pot's level replaces it before the audio starts: master_boot) */
     ui.home = 1;
@@ -158,7 +150,7 @@ static void fm1_main(void)
     }
     kb_boot_hold = 0;
     lcd_fill(0, 0, 240, 240, T_BG);
-    scrn.idle = fm1_ms;                        /* (MENU > SCREEN OFF: from here) */
+
 
     for (;;) {
         uint32_t m = fm1_ms;
@@ -177,7 +169,7 @@ static void fm1_main(void)
             if (ui_prefs2 & (PREF_CPU2_ON >> 16)) {
                 ui_prefs2 &= (uint8_t)~(PREF_CPU2_ON >> 16);   /* core 1 misread or stopped answering on this FM-1: one
                                                          * core from now on (MENU > 2ND CORE ON tries again) */
-                settings_later();
+                settings_save();
             }
             ui_message("2ND CORE MISREAD: OFF");     /* (ui.msg: 23 characters at most) */
         }

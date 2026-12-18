@@ -101,13 +101,13 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #if FELUCCA_UART
 #include "midi_uart.c"
 #endif
-#include "song_chain.c"
+//#include "song_chain.c"
 #include "seq.c"
 #include "audio.c"
 
 /* -------------------------------------------------------------- UI --- */
 #include "panel.c"
-#include "ui.c"
+#include "core_hx.c"
 
 /* --------------------------------------------- storage, update, editor --- */
 #if FELUCCA_FLASH
