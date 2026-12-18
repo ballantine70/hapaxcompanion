@@ -188,13 +188,22 @@ static void hx_draw_voice(void)
 {
     const track_t *t = &trk[hx.sel];
     const uint32_t drum = hx_drum(t), e = t->eng_req % NENGINES, fx = (fm1_in.buttons >> panel.btn[B_FX]) & 1u;
-    char b[40] = "VOICE ";
+    char b[40] = "V", pf[40] = "CPU ";
     uint32_t i;
-    fmt_int(b + 6, (int32_t)hx.sel + 1);
-    str_cpy(b + str_len(b), drum ? "  DRUM  CH " : "  SYNTH  CH ", 14);
+    fmt_int(b + 1, (int32_t)hx.sel + 1);
+    str_cpy(b + str_len(b), drum ? " DRUM CH" : " SYNTH CH", 10);
     fmt_int(b + str_len(b), (int32_t)hx.sel + 1);
+    fmt_int(pf + 4, (int32_t)(song.cpu_q8 * 100u / 256u));          /* the audio load, and the worst block so far */
+    str_cpy(pf + str_len(pf), "% PK ", 6);
+    fmt_int(pf + str_len(pf), (int32_t)(felucca_dbg.max_us / 1000u));
+    str_cpy(pf + str_len(pf), ".", 2);
+    fmt_int(pf + str_len(pf), (int32_t)(felucca_dbg.max_us / 100u % 10u));
+    str_cpy(pf + str_len(pf), "ms", 3);
+    str_cpy(pf + str_len(pf), " L", 3);
+    fmt_int(pf + str_len(pf), (int32_t)felucca_dbg.late);
     cv_begin(240, 48, T_BG);
-    cv_text_fit(8, 4, &AF_S, b, T_MID, T_BG, 224);
+    cv_text_fit(8, 4, &AF_S, b, T_MID, T_BG, 110);
+    cv_text_r(232, 4, &AF_S, pf, T_MID, T_BG);
     cv_text_fit(8, 20, &AF_M, hx_name(t), t->p[P_MUTE] ? T_DIM : T_TEXT, T_BG, 224);
     cv_blit(0, 0);
     if (!drum) {                                        /* FILTER, RES: the engine's own first two HOME knobs */
@@ -222,6 +231,7 @@ static void hx_draw(void)
     style_apply();
     if (!scr_frame())
         return;
+    sig += (song.cpu_q8 * 100u / 256u) * 977u + felucca_dbg.max_us / 100u * 31u + felucca_dbg.late;
     for (i = 0; i < NPART; i++) {
         const track_t *t = &trk[i];
         sig = sig * 16777619u + t->eng_req + (t->preset << 8) + ((uint32_t)t->p[P_MUTE] << 16);
