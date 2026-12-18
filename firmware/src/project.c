@@ -1343,11 +1343,74 @@ static uint32_t as_mix(uint32_t h, const void *p, uint32_t n)   /* FNV-1a, conti
     return h;
 }
 
+/* ---- Hapax companion: the stored state is the six voices only (engine, sound, parameters, FM patch). No steps,
+ * chain, motion or project slots: the Hapax holds all of that. One flash object (OBJ_AUTOSAVE), magic "HAX1". */
+#define HX_MAGIC 0x31584148u
+typedef struct {
+    uint32_t magic, size;
+    struct { int16_t p[P_COUNT]; uint8_t engine, preset; uint8_t fm6[FM6_PACKED]; } v[NPART];
+    uint32_t sum;
+} hx_state_t;
+_Static_assert(sizeof(hx_state_t) <= sizeof(project_store_t), "voice state does not fit the storage object");
+
+static void hx_capture(hx_state_t *h)
+{
+    uint32_t i, j;
+    uint32_t f = motion_guard();
+    memset(h, 0, sizeof *h);
+    h->magic = HX_MAGIC;
+    h->size = sizeof *h;
+    for (i = 0; i < NPART; i++) {
+        for (j = 0; j < P_COUNT; j++)
+            h->v[i].p[j] = motion_base_value(&trk[i], j);
+        h->v[i].engine = trk[i].eng_req;
+        h->v[i].preset = trk[i].preset;
+        fm6_pack(fm6_patch[i], h->v[i].fm6);
+    }
+    motion_unguard(f);
+    h->sum = proj_hash(h, sizeof *h - 4u);
+}
+
+static int hx_ok(const hx_state_t *h, int n)
+{
+    uint32_t i;
+    if (n != (int)sizeof *h || h->magic != HX_MAGIC || h->size != sizeof *h || h->sum != proj_hash(h, sizeof *h - 4u))
+        return 0;
+    for (i = 0; i < NPART; i++)
+        if (h->v[i].engine >= NENGINES || !ENGINES[h->v[i].engine])
+            return 0;
+    return 1;
+}
+
+static void hx_restore(const hx_state_t *h)
+{
+    uint32_t i, k;
+    panic_req = (1u << NPART) - 1u;
+    fm1_irq_off();                                      /* the audio ISR must not see half a state */
+    for (k = 0; k < NPART; k++) {
+        track_t *t = &trk[k];
+        const uint32_t e = h->v[k].engine;
+        t->eng_req = (uint8_t)e;
+        t->user = 0;
+        for (i = 0; i < P_COUNT; i++)
+            t->p[i] = (int16_t)param_fit(param_desc_of(e, i), h->v[k].p[i]);
+        t->preset = (uint8_t)(ENGINES[e]->npresets ? h->v[k].preset % ENGINES[e]->npresets : 0u);
+        {
+            uint8_t v[FP_SIZE + 1u];
+            fm6_unpack(h->v[k].fm6, v);
+            fm6_set_patch(k, v);
+            fm6_adopt(k);
+        }
+    }
+    fm1_irq_on();
+    ui.force = 1;
+}
+
 /* what an autosave would hold, hashed (no copy, no RAM): project_capture's values */
 static uint32_t autosave_sig(void)
 {
     uint32_t h = 2166136261u, i, j;
-    for (i = 0; i < NTRK; i++) {
+    for (i = 0; i < NPART; i++) {
         const track_t *t = &trk[i];
         for (j = 0; j < P_COUNT; j++) {
             int16_t v = motion_base_value(t, j);
@@ -1355,16 +1418,9 @@ static uint32_t autosave_sig(void)
         }
         h = as_mix(h, &t->eng_req, 1);
         h = as_mix(h, &t->preset, 1);
-        h = as_mix(h, t->step, sizeof t->step);
         h = as_mix(h, fm6_patch[i], sizeof fm6_patch[i]);
     }
-    for (i = 0; i < G_COUNT; i++)
-        if (i != G_SLOT && i != G_NAME && i != G_LOAD && i != G_SAVE)
-            h = as_mix(h, &song.g[i], sizeof song.g[i]);
-    h = as_mix(h, song.mch, sizeof song.mch);           /* (1.5.5: MIDI IN TRACK's channels, the project's) */
-    h = as_mix(h, &motion, sizeof motion);
-    h = as_mix(h, &chain_config, sizeof chain_config);
-    return as_mix(h, proj_name, sizeof proj_name);
+    return h;
 }
 
 /* 1.8: the music as a stored project holds it, when it last was one (a PROJECT load or save, CLEAR ALL, power-on):
@@ -1407,9 +1463,9 @@ static void autosave_poll(void)
         return;
     as.last = fm1_ms;
     as.wrote = 1;
-    project_capture(&proj_scratch);
     proj_wire_gen++;
-    as.err = !proj_pack(&proj_wire, &proj_scratch) || st_save(OBJ_AUTOSAVE, &proj_wire, sizeof proj_wire) != 0;
+    hx_capture((hx_state_t *)&proj_wire);
+    as.err = st_save(OBJ_AUTOSAVE, &proj_wire, sizeof(hx_state_t)) != 0;
     if (!as.err) {
         as.saved = sig;
         as.writes++;
@@ -1428,12 +1484,9 @@ static int autosave_boot(int allowed)
         int n;
         proj_wire_gen++;
         n = st_load(OBJ_AUTOSAVE, &proj_wire, sizeof proj_wire);
-        if (n > 0 && proj_import(&proj_scratch, &proj_wire, n)) {
-            proj_bound(&proj_scratch);
-            if (!project_restore_runtime(&proj_scratch)) {
-                ui_message("RESTORED");
-                rc = 1;
-            }
+        if (hx_ok((const hx_state_t *)&proj_wire, n)) {
+            hx_restore((const hx_state_t *)&proj_wire);
+            rc = 1;
         }
     }
 #else
