@@ -107,7 +107,7 @@ static void hx_input(void)
     uint32_t released, pressed = fm1_input_edges(&released), id, b, fx = (fm1_in.buttons >> panel.btn[B_FX]) & 1u, k;
     int32_t s;
     track_t *t;
-    midi_take();                                        /* MIDI IN: notes, CC, Program Change */
+    midi_seen = 0;                                      /* (the MIDI IN lights are gone) */
     hx_pc_poll();
     fm6_poll();
     if ((pressed >> panel.btn[B_FX]) & 1u)
@@ -273,12 +273,110 @@ static void hx_draw_fx(void)
     }
 }
 
+/* ---- the LEDs: every button glows dim; lit: a held key, FX on the effects screen, OCT- on a muted voice */
+static uint8_t led_pos[41];                        /* (col << 3) | row bit, 0xFF = none */
+static void led_pos_init(void)
+{
+    uint32_t id, p, r;
+    for (id = 0; id < 41u; id++) {
+        led_pos[id] = 0xFF;
+        for (p = 0; p < FM1_NCOL; p++)
+            for (r = 1; r < 5u; r++)
+                if (FM1_KEYMAP[r][p] == (int8_t)id)
+                    led_pos[id] = (uint8_t)((p << 3) | r);
+    }
+}
+static void led_put(uint8_t *nl, uint32_t id, int on)
+{
+    uint8_t q = led_pos[id];
+    if (q != 0xFF && on)
+        nl[q >> 3] |= (uint8_t)(1u << (q & 7u));
+}
+static void hx_leds(void)
+{
+    uint8_t nl[FM1_NCOL] = {0}, nd[FM1_NCOL] = {0};
+    uint32_t k, c;
+    static uint8_t ready;
+    if (fm1_led_anim_on())                              /* the power-on sweep has them (main.c boot_leds) */
+        return;
+    if (!ready) {
+        led_pos_init();
+        ready = 1;
+    }
+    for (k = 0; k < NB; k++)
+        led_put(nd, panel.btn[k], 1);
+    led_put(nl, panel.btn[B_OCTDN], trk[hx.sel].p[P_MUTE] != 0);
+    led_put(nl, panel.btn[B_FX], hx.screen == HX_FX);
+    for (k = 0; k < 27u; k++)
+        led_put(nl, 14u + k, (int)((fm1_in.notes >> k) & 1u));
+    fm1_led_dim_level(0);
+    for (c = 0; c < FM1_NCOL; c++) {
+        fm1_led_dim[c] = nd[c];
+        fm1_led_breath[c] = 0;
+        fm1_led_mid[c] = 0;
+        fm1_led[c] = nl[c];
+    }
+}
+
+static void draw_splash(void)
+{
+    lcd_fill(0, 0, 240, 240, T_BG);
+    draw_text_box(0, 92, 240, &AF_L, "HAPAX", T_TEXT, 1);
+    draw_text_box(0, 128, 240, &AF_M, "COMPANION", T_THEME, 1);
+    lcd_sync();
+}
+
+/* UPDATE MODE countdown (main.c: OCT- + OCT+ held): over everything; letting go cancels it */
+static void hx_draw_uboot(void)
+{
+    static uint8_t shown;
+    char d[4] = {(char)('0' + ui.uboot % 10u), 0, 0, 0};
+    if (!ui.force && shown == ui.uboot)
+        return;
+    shown = ui.uboot;
+    lcd_fill(0, 0, 240, 240, T_BG);
+    draw_text_box(0, 76, 240, &AF_M, "UPDATE MODE IN", T_TEXT, 1);
+    draw_text_box(0, 102, 240, &AF_L, d, T_THEME, 1);
+    draw_text_box(0, 150, 240, &AF_S, "LET GO TO CANCEL", T_MID, 1);
+    lcd_sync();
+    ui.force = 0;
+}
+
+/* the SysEx frame check main.c asks for (the web editor is gone: every frame is for the firmware update, ota_service) */
+static int ed_service(void)
+{
+    const uint8_t *p;
+    uint32_t n;
+    return ota_frame_get(&p, &n) != 0;
+}
+
+static void style_apply(void)
+{
+    if (ui_style > ST_LINE)                             /* 2, the retired PIXEL: LINE; unknown: FLAT */
+        ui_style = ui_style == 2u ? ST_LINE : ST_FLAT;
+    if (ux.style != ui_style) {
+        ux.style = ui_style;
+        palette_apply();
+        ui.force = 1;
+    }
+}
+
 static void hx_draw(void)
 {
+    static uint8_t was_uboot;
     uint32_t i, sig = hx.sel * 31u + hx.screen * 7u + ((fm1_in.buttons >> panel.btn[B_FX]) & 1u) * 3u;
     style_apply();
     if (!scr_frame())
         return;
+    if (ui.uboot) {
+        hx_draw_uboot();
+        was_uboot = 1;
+        return;
+    }
+    if (was_uboot) {                                    /* the countdown covered everything: all again */
+        was_uboot = 0;
+        hx.sig = 0;
+    }
     sig += (song.cpu_q8 * 100u / 256u) * 977u + felucca_dbg.max_us / 100u * 31u + felucca_dbg.late;
     for (i = 0; i < NELEM(HX_FXG); i++)
         sig = sig * 16777619u + (uint16_t)song.g[HX_FXG[i]];
