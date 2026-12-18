@@ -20,7 +20,7 @@ SRC = _ROOT / "firmware" / "src" if (_ROOT / "firmware" / "src").is_dir() else _
 SIZE_FILES = ["ui_hapax.c", "favorites.c", 
               "storage.c", "hx_store.c", "settings_persist.c",
               "console.c",
-              "../bsp/chip/usb.c", "midi_uart.c", "midi_control.c", "midi_clock.c", "seq.c", "song_chain.c", "chord.c", "motion.c",
+              "../bsp/chip/usb.c", "midi_uart.c", "midi_control.c", "midi_clock.c", "seq.c", "chord.c", "motion.c",
               "panel.c", "lcd.c", "gfx.c", "../bsp/chip/ota.c", "ota_hw.c", "up_fm6.c", "params.c", 
               "main.c", "../bsp/chip/libc.c", "storage_hw.c", "engines.c", "fm4_convert.c"]
 ISR_ROOTS = ("fm1_alnk0_irq", "fm1_timer5_irq")      # bsp/chip/fm1_isr.S: the audio ISR, the key / LED scan (+ USB poll)
