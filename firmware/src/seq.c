@@ -65,8 +65,8 @@ static uint32_t trk_index(const track_t *t) { return (uint32_t)(t - trk); }
  * 0 CH1-4, 1 SEL, then (1.2, Discussion #143) 2 CH5-8, 3 CH9-12, 4 CH13-16, (1.5.5, #202) 5 TRACK */
 static int32_t midi_base(void)
 {
-    uint32_t r = (uint32_t)song.g[G_ROUTE];
-    return r == ROUTE_SEL ? -1 : r == ROUTE_TRACK ? -2 : r ? (int32_t)(r - 1u) * 4 : 0;
+    /* Hapax companion: voices 1-6 are always MIDI channels 1-6 (G_ROUTE is ignored) */
+    return 0;
 }
 /* MIDI channel 0..15 of track i (keys -> MIDI out): its channel in ROUT's block (SEL, CH1-4: 1..4); TRACK its own (OMNI,
  * OFF: as CH1-4) */
