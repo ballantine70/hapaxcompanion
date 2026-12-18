@@ -216,6 +216,8 @@ static int midi_track_held(uint32_t track)
 static const uint8_t MIDI_CC_MAP[][2] = {
     {5, P_GLIDE}, {7, P_LEVEL}, {10, P_PAN}, {71, MCC_RES}, {72, P_REL}, {73, P_ATK}, {74, MCC_CUT}, {75, P_DEC},
     {91, P_REV}, {93, P_CHOR}, {94, P_DLY},
+    {28, P_SUS},                                         /* Hapax companion: CC20..27 are the engine's own E1..E8 */
+    {20, P_E0}, {21, P_E0 + 1}, {22, P_E0 + 2}, {23, P_E0 + 3}, {24, P_E0 + 4}, {25, P_E0 + 5}, {26, P_E0 + 6}, {27, P_E0 + 7},
 };
 /* per engine (ENGINES[] order): CC74's E index + 1 in the high nibble, CC71's in the low one, 0 = none */
 static const uint8_t MIDI_CC_ENG[NENGINES] = {
@@ -291,6 +293,21 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
     uint32_t i, id = 0xFFFFu, e;
     if (midi_learned(cc, value))                /* (a learned CC is the user's: not the map's) */
         return;
+    if (cc == 29u) {                            /* Hapax companion: voice mode, 0..31 POLY, 32..63 MONO, 64..95 LEG, 96..127 UNI */
+        if (t->p[P_VOICE] != (int16_t)(value >> 5)) {
+            t->p[P_VOICE] = (int16_t)(value >> 5);
+            panic_req |= (uint8_t)(1u << trk_index(t));   /* what sounds under the old mode is let go */
+        }
+        return;
+    }
+    if (cc == 9u) {                             /* mute: 64..127 on */
+        if (t->p[P_MUTE] != (int16_t)(value >= 64u)) {
+            t->p[P_MUTE] = (int16_t)(value >= 64u);
+            if (value >= 64u)
+                panic_req |= (uint8_t)(1u << trk_index(t));
+        }
+        return;
+    }
     for (i = 0; i < NELEM(MIDI_CC_MAP); i++)
         if (MIDI_CC_MAP[i][0] == cc)
             id = MIDI_CC_MAP[i][1];
@@ -305,11 +322,30 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
     midi_cc_set(t, id, value);
 }
 
+/* Hapax companion: Bank Select MSB (CC0) picks the kind the next Program Change loads from: 0 SYNTH (ANALOG sounds, then
+ * FM6), 1 DRUM. Per voice; 0xFF none yet (the voice's own kind) */
+static volatile uint8_t hx_bank[NPART] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+/* Hapax companion: the shared effects by NRPN MSB 1, LSB 0..8, 7-bit data (CC6) over the parameter's range. The ids are
+ * HX_FXG's order: delay TIME FDBK COLOR MIX, reverb TYPE SIZE DAMP, chorus RATE DEPTH */
+static const uint8_t HX_FXG[9] = {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX, G_RTYPE, G_RSIZE, G_RDAMP, G_CRATE, G_CDEPTH};
+static uint8_t hx_nrpn[16][3];                         /* per channel: MSB, LSB, 3 = both received */
+static void hx_fx_nrpn(uint32_t ch, uint32_t value)
+{
+    uint32_t i = hx_nrpn[ch][1];
+    if (hx_nrpn[ch][0] == 1u && i < NELEM(HX_FXG)) {
+        const param_desc_t *d = &GP[HX_FXG[i]];
+        song.g[HX_FXG[i]] = (int16_t)(d->min + ((int32_t)value * (d->max - d->min) + 63) / 127);
+    }
+}
 static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
     midi_channel_t *c = midi_channel(ch);
     uint32_t i, mask;
     switch (cc) {
+    case 0:
+        if (value < 2u && midi_slot(ch) >= 0)
+            hx_bank[midi_slot(ch)] = (uint8_t)value;
+        break;
     case 1:
         c->wheel = (uint8_t)value;
         break;
@@ -344,12 +380,18 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         else
             midi_pedal_up(ch);
         break;
-    case 101: c->rpn_msb = (uint8_t)value; break;
-    case 100: c->rpn_lsb = (uint8_t)value; break;
+    case 101: c->rpn_msb = (uint8_t)value; hx_nrpn[ch][2] = 0; break;
+    case 100: c->rpn_lsb = (uint8_t)value; hx_nrpn[ch][2] = 0; break;
     case 99: case 98:                              /* NRPN selection cancels RPN data entry */
         c->rpn_msb = c->rpn_lsb = 127;
+        hx_nrpn[ch][cc == 99u ? 0 : 1] = (uint8_t)value;
+        hx_nrpn[ch][2] = (uint8_t)(cc == 99u ? 1u : hx_nrpn[ch][2] | 2u);
         break;
     case 6: case 38:
+        if (cc == 6u && hx_nrpn[ch][2] == 3u) {     /* NRPN data entry: the effects */
+            hx_fx_nrpn(ch, value);
+            break;
+        }
         if (!c->rpn_msb && !c->rpn_lsb) {           /* RPN 0: +/-0..24 semitones, 0..99 cents */
             if (cc == 6u)
                 c->semis = (uint8_t)(value > 24u ? 24u : value);
@@ -397,7 +439,7 @@ static volatile uint8_t *const mpc_io;
  * channel aftertouch, Program Change, so they stay free for other instruments. */
 static void __attribute__((noinline)) midi_event(uint32_t st, uint32_t ch, uint32_t d1, uint32_t d2)
 {
-    if (song.g[G_ROUTE] != 1 && !midi_in_block(ch))
+    if (!midi_in_block(ch))
         return;
     if (st == 0x90u || st == 0x80u)
         midi_note_event(ch, d1, st == 0x90u ? d2 : 0);

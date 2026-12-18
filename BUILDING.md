@@ -113,7 +113,7 @@ MIDI out, the editor, updates), TRS MIDI and the user sample slots are not emula
 ## Tests
 
 ```
-tests/run_tests.sh
+sh tests/run_hx.sh   # (Felucca's regression suite was removed with the code it tested)
 ```
 
 Runs the firmware's host-side unit and regression tests and, with Node.js, the installer/editor tests (and, with Emscripten too, the browser demo's). Run it after `./build.sh`
@@ -133,7 +133,7 @@ against the same golden renders.
 The regression suite (`tests/regress.c`) renders every engine and preset and compares a
 hash of each render with `tests/golden.txt`; it also checks levels, voices and the CPU
 cost (`tests/cpu_baseline.txt`, `tests/target_budget.txt`). After an intended change of
-the sound, `GOLDEN_UPDATE=1 sh tests/run_tests.sh` rewrites the hashes; `BUDGET_UPDATE=1`
+the sound, `GOLDEN_UPDATE=1 sh sh tests/run_hx.sh   # (Felucca's regression suite was removed with the code it tested)` rewrites the hashes; `BUDGET_UPDATE=1`
 does the same for the cost files.
 
 ## Install
