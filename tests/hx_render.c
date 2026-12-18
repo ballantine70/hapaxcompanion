@@ -5,8 +5,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <math.h>
-#define UI_TEST_NO_MAIN 1
-#include "ui_test.c"
+#include "hx_stubs.h"
 #include "../firmware/src/ui_hapax.c"
 
 static void ppm(const char *dir, const char *name)
@@ -30,6 +29,24 @@ static void shot(const char *dir, const char *name)
     hx_draw(); hx_draw();
     ppm(dir, name);
 }
+static void ui_power_on(void)
+{
+    uint32_t i;
+    memset(trk, 0, sizeof trk);
+    memset(&song, 0, sizeof song);
+    memset(&ui, 0, sizeof ui);
+    memset(&favorites, 0, sizeof favorites);
+    for (i = 0; i < G_COUNT; i++)
+        song.g[i] = GP[i].def;
+    for (i = 0; i < NTRK; i++) {
+        track_t *t = &trk[i];
+        track_defaults(t);
+        set_engine_of(t, TRK_DEF[i][0]);
+        apply_preset_to(t, TRK_DEF[i][1]);
+        t->engine = t->eng_req;
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *out = argc > 1 ? argv[1] : "build/hx";

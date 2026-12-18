@@ -1,29 +1,22 @@
-# Hapax companion: spike notes
+# Hapax companion
 
-Goal: a 6-channel analogue / FM / drum expander for the Squarp Hapax, no sequencer.
+A 6-voice analogue / FM / drum expander for the Squarp Hapax, no sequencer.
 
-## Spike 1: NPART 4 -> 6 (unmodified otherwise)
+## Build
 
-- Baseline (NPART 4): RAM 62,452 of 73,728 B, pool 326,236 of 368,640 B. Builds and packages.
-- NPART 6: the format and per-part-seed static_asserts fail (saved-project formats and noise seeds are sized for 4 parts).
-  With those asserts disabled (SPIKE_SA, temporary) it compiles, then fails to link:
-  RAM overflows by 2,004 B and the pool by 3,328 B.
-- So the part count itself fits with a little trimming. Not yet measured: render time, which needs the FM-1.
-- Do not install a build from this branch for saving projects: the project formats are not valid for 6 parts.
+`./build-hapax.sh` (six parts, no SLICE engine, no USB serial console). Last build: image 314 KB, RAM 45.2 of 73.7 KB, pool
+323.8 of 368.6 KB. `sh tests/run_hx.sh` renders the screens on the host to `build/hx/*.ppm`.
 
-## Spike 2: making six parts link (build-hapax.sh)
+## Screens and controls
 
-- FELUCCA_SLICE=0 and FELUCCA_CDC=0 (no SLICE engine, no USB serial console) and SL_LEN 4096 -> 2048 with PB_FRAMES fixed at 4096.
-- Result: package builds. RAM 67,908 of 73,728 B (build requires 4,096 B headroom), pool 347,392 of 368,640 B.
-- MIDI routing needs no change: with MIDI IN = CH1-4 the code maps channels onto NPART parts, so channels 1-6 reach parts 1-6.
-- Not done: the saved-project formats (asserts still disabled), the song chain (18.8 KB of RAM) and the sequencer are still in.
-- UI: tests/ui_render.c at six parts reports about 20,000 layout findings. The screens (mixer, tracks, song) are laid out for four
-  columns and draw past the 240 px edge. The OCT UP/DN delay in perform.c was sized for the old 8192-frame loop and is unchecked.
-- A build from this branch must not be installed yet: the autosave and slots write structures sized for four parts.
+Main: six voice tiles (voice, engine, sound name). Voice: filter and resonance (the engine's own first two knobs), FX1-3
+sends; the header shows the CPU load. Effects: tap FX.
 
-## Next
+SELECT picks the voice; PRESETS the sound; ALGORITHM steps the sound bank (SYNTH, DRUM, then each other engine); EDIT opens
+the voice screen; HOME the main screen; OCT- mutes; the keys play the voice. KNOB 1-4 are the engine's own HOME knobs; FX
+held, or on a DRUM voice, KNOB 1-3 are FX1-3 and KNOB 4 is LEVEL. OCT- and OCT+ held for five seconds enters UPDATE MODE.
 
-Strip the sequencer and song-chain state, define a fixed channel 1-6 routing, a Hapax CC map, and a new project format.
+Effects screen: SELECT picks the column (delay, reverb, chorus), KNOB 1-4 edit its rows. The effects are saved with the voices.
 
 ## MIDI implementation (Hapax companion)
 
@@ -48,10 +41,3 @@ Instrument definitions for the Hapax: `hapax/HC_ANALOG.txt`, `HC_FM.txt`, `HC_DR
 (px-xp.github.io/track-definitions/spec), not from Squarp's page, and has not been loaded on a Hapax yet.
 
 Not done: 14-bit CC (no parameter needs more than 128 steps). A same-pitch note-on on a channel that is already sounding that note replaces it, so the Hapax's Unison layers collapse to one voice and a shorter layer's note-off ends it. Use CC29 UNI for a thick sound instead.
-
-Effects screen: tap FX. SELECT picks the column (delay, reverb, chorus), KNOB 1-4 edit its rows. FX held on a voice screen still remaps the knobs to the voice's sends. The effects are saved with the voices.
-
-## Controls (engines)
-
-ALGORITHM steps the selected voice through the banks (SYNTH, DRUM, then each other engine); PRESETS steps the sounds in the
-bank; the voice screen's KNOB 1-4 are the engine's own HOME knobs; FX held, or a DRUM voice: FX1-3 and LEVEL.
