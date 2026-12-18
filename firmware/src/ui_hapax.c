@@ -180,7 +180,7 @@ static void hx_draw_voice(void)
         cv_begin(240, 84, T_BG);
         for (i = 0; i < 2u; i++) {
             const param_desc_t *d = param_desc_of(e, ENGINES[e]->knob[i]);
-            hx_cell(8 + (int32_t)i * 116, 0, 108, 80, i ? "RES" : "FILTER", d, t->p[ENGINES[e]->knob[i]], !fx);
+            hx_cell(8 + (int32_t)i * 116, 0, 108, 80, e == 0u ? (i ? "RES" : "FILTER") : d->name, d, t->p[ENGINES[e]->knob[i]], !fx);
         }
         cv_blit(0, 52);
     }
