@@ -1350,6 +1350,7 @@ static uint32_t as_mix(uint32_t h, const void *p, uint32_t n)   /* FNV-1a, conti
 typedef struct {
     uint32_t magic, size;
     struct { int16_t p[P_COUNT]; uint8_t engine, preset; uint8_t fm6[FM6_PACKED]; } v[NPART];
+    int16_t fx[9];                             /* the shared effects (midi_control.c HX_FXG's order) */
     uint32_t sum;
 } hx_state_t;
 _Static_assert(sizeof(hx_state_t) <= sizeof(project_store_t), "voice state does not fit the storage object");
@@ -1369,6 +1370,8 @@ static void hx_capture(hx_state_t *h)
         fm6_pack(fm6_patch[i], h->v[i].fm6);
     }
     motion_unguard(f);
+    for (i = 0; i < NELEM(HX_FXG); i++)
+        h->fx[i] = song.g[HX_FXG[i]];
     h->sum = proj_hash(h, sizeof *h - 4u);
 }
 
@@ -1403,6 +1406,8 @@ static void hx_restore(const hx_state_t *h)
             fm6_adopt(k);
         }
     }
+    for (i = 0; i < NELEM(HX_FXG); i++)
+        song.g[HX_FXG[i]] = (int16_t)param_fit(&GP[HX_FXG[i]], h->fx[i]);
     fm1_irq_on();
     ui.force = 1;
 }
@@ -1421,6 +1426,8 @@ static uint32_t autosave_sig(void)
         h = as_mix(h, &t->preset, 1);
         h = as_mix(h, fm6_patch[i], sizeof fm6_patch[i]);
     }
+    for (i = 0; i < NELEM(HX_FXG); i++)
+        h = as_mix(h, &song.g[HX_FXG[i]], sizeof song.g[0]);
     return h;
 }
 

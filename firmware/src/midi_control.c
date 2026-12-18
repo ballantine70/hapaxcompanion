@@ -325,6 +325,18 @@ static void __attribute__((noinline)) midi_cc_map(track_t *t, uint32_t cc, uint3
 /* Hapax companion: Bank Select MSB (CC0) picks the kind the next Program Change loads from: 0 SYNTH (ANALOG sounds, then
  * FM6), 1 DRUM. Per voice; 0xFF none yet (the voice's own kind) */
 static volatile uint8_t hx_bank[NPART] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+/* Hapax companion: the shared effects by NRPN MSB 1, LSB 0..8, 7-bit data (CC6) over the parameter's range. The ids are
+ * HX_FXG's order: delay TIME FDBK COLOR MIX, reverb TYPE SIZE DAMP, chorus RATE DEPTH */
+static const uint8_t HX_FXG[9] = {G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX, G_RTYPE, G_RSIZE, G_RDAMP, G_CRATE, G_CDEPTH};
+static uint8_t hx_nrpn[16][3];                         /* per channel: MSB, LSB, 3 = both received */
+static void hx_fx_nrpn(uint32_t ch, uint32_t value)
+{
+    uint32_t i = hx_nrpn[ch][1];
+    if (hx_nrpn[ch][0] == 1u && i < NELEM(HX_FXG)) {
+        const param_desc_t *d = &GP[HX_FXG[i]];
+        song.g[HX_FXG[i]] = (int16_t)(d->min + ((int32_t)value * (d->max - d->min) + 63) / 127);
+    }
+}
 static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
 {
     midi_channel_t *c = midi_channel(ch);
@@ -368,12 +380,18 @@ static void midi_control(uint32_t ch, uint32_t cc, uint32_t value)
         else
             midi_pedal_up(ch);
         break;
-    case 101: c->rpn_msb = (uint8_t)value; break;
-    case 100: c->rpn_lsb = (uint8_t)value; break;
+    case 101: c->rpn_msb = (uint8_t)value; hx_nrpn[ch][2] = 0; break;
+    case 100: c->rpn_lsb = (uint8_t)value; hx_nrpn[ch][2] = 0; break;
     case 99: case 98:                              /* NRPN selection cancels RPN data entry */
         c->rpn_msb = c->rpn_lsb = 127;
+        hx_nrpn[ch][cc == 99u ? 0 : 1] = (uint8_t)value;
+        hx_nrpn[ch][2] = (uint8_t)(cc == 99u ? 1u : hx_nrpn[ch][2] | 2u);
         break;
     case 6: case 38:
+        if (cc == 6u && hx_nrpn[ch][2] == 3u) {     /* NRPN data entry: the effects */
+            hx_fx_nrpn(ch, value);
+            break;
+        }
         if (!c->rpn_msb && !c->rpn_lsb) {           /* RPN 0: +/-0..24 semitones, 0..99 cents */
             if (cc == 6u)
                 c->semis = (uint8_t)(value > 24u ? 24u : value);

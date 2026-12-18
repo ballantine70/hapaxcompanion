@@ -23,6 +23,7 @@ assert len(synth) <= 128 and len(drum) <= 128
 
 COMMON = [(5, 'GLIDE'), (9, 'MUTE'), (29, 'VOICE'), (7, 'LEVEL'), (10, 'PAN'), (28, 'SUSTAIN'), (71, 'RES'), (72, 'RELEASE'), (73, 'ATTACK'),
           (74, 'CUTOFF'), (75, 'DECAY'), (91, 'REVERB'), (93, 'CHORUS'), (94, 'DELAY')]
+FX = ['DLY TIME', 'DLY FDBK', 'DLY COLR', 'DLY MIX', 'REV TYPE', 'REV SIZE', 'REV DAMP', 'CHO RATE', 'CHO DEPTH']
 ENGINE = {
     'ANALOG': ['WAVE', 'DETUNE', 'OSC MIX', 'NOISE', 'ENG CUT', 'ENG RES', 'DRIVE', 'KEY TRK'],
     'FM': ['ALGO', 'FEEDBK', 'MOD LVL', 'MOD RAT', 'MOD EG', 'VEL MOD', 'DETUNE', 'PATCH'],
@@ -47,7 +48,10 @@ def write(fn, track, typ, engine, names, bank, comment):
         cc[20 + k] = n
     for c in sorted(cc):
         L.append('%d %s' % (c, cc[c]))
-    L += ['[/CC]', '', '[COMMENT]', comment, '[/COMMENT]', '']
+    L += ['[/CC]', '', '[NRPN]']
+    for i, n in enumerate(FX):
+        L.append('1:%d:7 %s' % (i, n))
+    L += ['[/NRPN]', '', '[COMMENT]', comment, '[/COMMENT]', '']
     open(fn, 'w').write('\n'.join(L))
 
 note = ('Hapax companion. Voices 1-6 are MIDI channels 1-6. Bank Select MSB 0 = SYNTH sounds, 1 = DRUM kits, then Program '

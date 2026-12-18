@@ -45,5 +45,6 @@ int main(int argc, char **argv)
     hx.sel = 0; hx.screen = HX_VOICE; shot(out, "synth_analog");
     hx.sel = 2; shot(out, "synth_fm");
     hx.sel = 4; shot(out, "drum");
+    hx.screen = HX_FX; hx.fxcol = 1; shot(out, "fx");
     return 0;
 }

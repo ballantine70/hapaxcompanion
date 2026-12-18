@@ -40,6 +40,7 @@ Voices 1-6 are MIDI channels 1-6 (other channels ignored). USB, TRS and BLE all 
 | CC74 / CC71 | the engine's own brightness / resonance (ANALOG: cutoff, resonance) |
 | CC91 / 93 / 94 | reverb / chorus / delay (FX2 / FX3 / FX1 on the screen) |
 | CC20-27 | the engine's parameters E1-E8 (named in the definition files) |
+| NRPN 1:0..8 (data CC6, 7-bit) | the shared effects: delay time, feedback, colour, mix; reverb type, size, damping; chorus rate, depth. Any channel |
 | CC120 / 121 / 123 | all sound off / reset controllers / all notes off |
 
 Instrument definitions for the Hapax: `hapax/HC_ANALOG.txt`, `HC_FM.txt`, `HC_DRUM.txt`, made by
@@ -47,3 +48,5 @@ Instrument definitions for the Hapax: `hapax/HC_ANALOG.txt`, `HC_FM.txt`, `HC_DR
 (px-xp.github.io/track-definitions/spec), not from Squarp's page, and has not been loaded on a Hapax yet.
 
 Not done: 14-bit CC (no parameter needs more than 128 steps). A same-pitch note-on on a channel that is already sounding that note replaces it, so the Hapax's Unison layers collapse to one voice and a shorter layer's note-off ends it. Use CC29 UNI for a thick sound instead.
+
+Effects screen: tap FX. SELECT picks the column (delay, reverb, chorus), KNOB 1-4 edit its rows. FX held on a voice screen still remaps the knobs to the voice's sends. The effects are saved with the voices.

@@ -8,7 +8,10 @@
  * resonance, attack, release); FX held, or on a DRUM voice: KNOB 1..3 FX1..FX3, KNOB 4 LEVEL.
  * The voices are MIDI channels 1..6 (seq.c midi_base). The sequencer's state and screens are no longer reached. */
 
-enum { HX_MAIN, HX_VOICE };
+enum { HX_MAIN, HX_VOICE, HX_FX };
+/* the effects screen's columns: delay, reverb, chorus; KNOB 1..4 are a column's rows (-1: none) */
+static const int8_t HX_FXCOL[3][4] = {{G_DTIME, G_DFDBK, G_DCOLOR, G_DMIX}, {G_RTYPE, G_RSIZE, G_RDAMP, -1}, {G_CRATE, G_CDEPTH, -1, -1}};
+static const char *const HX_FXCOLN[3] = {"DELAY", "REVERB", "CHORUS"};
 #define HX_FX1 P_DLY
 #define HX_FX2 P_REV
 #define HX_FX3 P_CHOR
@@ -16,7 +19,7 @@ static const uint8_t HX_FXP[3] = {HX_FX1, HX_FX2, HX_FX3};
 static const char *const HX_FXN[3] = {"FX1 DLY", "FX2 REV", "FX3 CHO"};
 
 static struct {
-    uint8_t sel, screen;
+    uint8_t sel, screen, fxcol, fxturn;      /* fxturn: a knob was turned while FX was held (so its release is not a tap) */
     uint8_t kvoice[27];                  /* the voice key k started a note on (+ 1), 0 none */
     uint32_t notes;                      /* the keys held at the last pass */
     uint32_t sig, shown;                 /* what was drawn last: signature, screen */
@@ -101,12 +104,16 @@ static void hx_pc_poll(void)
 
 static void hx_input(void)
 {
-    uint32_t pressed = fm1_input_edges(0), id, b, fx = (fm1_in.buttons >> panel.btn[B_FX]) & 1u, k;
+    uint32_t released, pressed = fm1_input_edges(&released), id, b, fx = (fm1_in.buttons >> panel.btn[B_FX]) & 1u, k;
     int32_t s;
     track_t *t;
     midi_take();                                        /* MIDI IN: notes, CC, Program Change */
     hx_pc_poll();
     fm6_poll();
+    if ((pressed >> panel.btn[B_FX]) & 1u)
+        hx.fxturn = 0;
+    if ((released >> panel.btn[B_FX]) & 1u && !hx.fxturn)       /* FX tapped: the effects screen, and back */
+        hx.screen = hx.screen == HX_FX ? HX_VOICE : HX_FX;
     for (id = 0; id < 14u; id++) {
         if (!((pressed >> id) & 1u))
             continue;
@@ -117,6 +124,20 @@ static void hx_input(void)
             hx.screen = HX_VOICE;
         else if (b == B_OCTDN)
             trk[hx.sel].p[P_MUTE] = !trk[hx.sel].p[P_MUTE];
+    }
+    if (hx.screen == HX_FX) {                           /* SELECT: the column; KNOB 1..4: its rows */
+        if ((s = panel_enc(EN_SELECT)) != 0)
+            hx.fxcol = (uint8_t)((hx.fxcol + 3u + (s > 0 ? 1u : 2u)) % 3u);
+        for (k = 0; k < 4u; k++) {
+            int32_t g = HX_FXCOL[hx.fxcol][k];
+            if (!(s = panel_enc(EN_K1 + k)) || g < 0)
+                continue;
+            song.g[g] = (int16_t)param_fit(&GP[g], song.g[g] + s * (GP[g].max - GP[g].min > 20 ? 2 : 1));
+        }
+        panel_enc(EN_PRESET);
+        panel_enc(EN_ALGO);
+        hx_key_notes(fm1_in.notes);
+        return;
     }
     if ((s = panel_enc(EN_SELECT)) != 0) {
         panic_req |= (uint8_t)(1u << hx.sel);
@@ -138,6 +159,8 @@ static void hx_input(void)
         if ((id2 = hx_knob_id(t, k, fx)) < 0)
             continue;
         hx.screen = HX_VOICE;
+        if (fx)
+            hx.fxturn = 1;
         d = param_desc_of(t->eng_req % NENGINES, (uint32_t)id2);
         v = t->p[id2] + s * (d->max - d->min > 20 ? 2 : 1);
         t->p[id2] = (int16_t)param_fit(d, v);
@@ -149,14 +172,12 @@ static void hx_input(void)
 static void hx_cell(int32_t x, int32_t y, int32_t w, int32_t h, const char *label, const param_desc_t *d, int32_t v,
                     uint32_t hot)
 {
-    char b[16];
+    char b[24];
+    const char *unit;
     int32_t fill = d->max > d->min ? (v - d->min) * (w - 16) / (d->max - d->min) : 0;
     cv_rrect(x, y, w, h, 6, hot ? T_SEL : T_SURF, T_BG);
     cv_text_fit(x + 8, y + 6, &AF_S, label, hot ? T_INK : T_MID, hot ? T_SEL : T_SURF, w - 12);
-    if (d->names && v >= d->min && v <= d->max)
-        str_cpy(b, d->names[v], sizeof b);
-    else
-        fmt_int(b, v);
+    param_format(d, v, b, &unit);
     cv_text_fit(x + 8, y + 26, &AF_M, b, hot ? T_INK : T_TEXT, hot ? T_SEL : T_SURF, w - 12);
     cv_rect(x + 8, y + h - 12, w - 16, 4, T_RAISE);
     cv_rect(x + 8, y + h - 12, fill < 0 ? 0 : fill, 4, hot ? T_INK : T_THEME);
@@ -225,6 +246,33 @@ static void hx_draw_voice(void)
     }
 }
 
+static void hx_draw_fx(void)
+{
+    uint32_t c, r;
+    cv_begin(240, 30, T_BG);
+    cv_text_fit(8, 4, &AF_S, "EFFECTS, SHARED BY ALL VOICES", T_MID, T_BG, 224);
+    cv_text_fit(8, 16, &AF_S, "SELECT: COLUMN  KNOBS: VALUES", T_DIM, T_BG, 224);
+    cv_blit(0, 0);
+    for (c = 0; c < 3u; c++) {
+        uint32_t on = c == hx.fxcol;
+        uint16_t bg = on ? T_SEL : T_SURF;
+        cv_begin(72, 200, T_BG);
+        cv_rrect(0, 0, 72, 196, 6, bg, T_BG);
+        cv_text_fit(6, 8, &AF_M, HX_FXCOLN[c], on ? T_INK : T_TEXT, bg, 62);
+        for (r = 0; r < 4u; r++) {
+            int32_t g = HX_FXCOL[c][r];
+            char b[24];
+            const char *unit;
+            if (g < 0)
+                continue;
+            param_format(&GP[g], song.g[g], b, &unit);
+            cv_text_fit(6, 36 + (int32_t)r * 40, &AF_S, GP[g].label, on ? T_INK : T_MID, bg, 62);
+            cv_text_fit(6, 52 + (int32_t)r * 40, &AF_M, b, on ? T_INK : T_TEXT, bg, 62);
+        }
+        cv_blit(8u + c * 76u, 34);
+    }
+}
+
 static void hx_draw(void)
 {
     uint32_t i, sig = hx.sel * 31u + hx.screen * 7u + ((fm1_in.buttons >> panel.btn[B_FX]) & 1u) * 3u;
@@ -232,6 +280,9 @@ static void hx_draw(void)
     if (!scr_frame())
         return;
     sig += (song.cpu_q8 * 100u / 256u) * 977u + felucca_dbg.max_us / 100u * 31u + felucca_dbg.late;
+    for (i = 0; i < NELEM(HX_FXG); i++)
+        sig = sig * 16777619u + (uint16_t)song.g[HX_FXG[i]];
+    sig += hx.fxcol * 5u;
     for (i = 0; i < NPART; i++) {
         const track_t *t = &trk[i];
         sig = sig * 16777619u + t->eng_req + (t->preset << 8) + ((uint32_t)t->p[P_MUTE] << 16);
@@ -250,6 +301,8 @@ static void hx_draw(void)
     ui.force = 0;
     if (hx.screen == HX_MAIN)
         hx_draw_main();
+    else if (hx.screen == HX_FX)
+        hx_draw_fx();
     else
         hx_draw_voice();
     scr_shown();
